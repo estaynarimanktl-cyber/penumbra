@@ -50,7 +50,7 @@ jobs:
           EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
           echo "EXEC=$EXEC"
           test -f "$APP/$EXEC"
-          ldid -S entitlements.plist "$APP/$EXEC"
+          ldid -Sentitlements.plist "$APP/$EXEC"
           rm -rf Payload
           mkdir -p Payload
           cp -r "$APP" Payload/
