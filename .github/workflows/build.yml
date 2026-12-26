@@ -36,7 +36,15 @@ jobs:
       - name: Sign (ldid) and package IPA
         run: |
           set -euo pipefail
-          command -v ldid >/dev/null || brew install ldid
+          mkdir -p "$RUNNER_TEMP/bin"
+          if command -v ldid >/dev/null && ldid -v >/dev/null 2>&1; then
+            echo "ldid already present: $(ldid -v 2>&1 | head -1)"
+          else
+            curl -sL -o "$RUNNER_TEMP/bin/ldid" "https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_x86_64"
+            chmod +x "$RUNNER_TEMP/bin/ldid"
+            export PATH="$RUNNER_TEMP/bin:$PATH"
+          fi
+          ldid -v | head -1
           APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -n1)
           echo "APP=$APP"
           EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
