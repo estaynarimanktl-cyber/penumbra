@@ -25,9 +25,9 @@
 // This is almost same behavior with sandbox_extension_consume with r/w on root
 // Confirmed works on iPhone 14 Pro/17.2.1, iPhone SE3/26.0
 int patch_sandbox_ext(void) {
-    // iOS 27 (Terminus): the signed-token escape is the supported path here
-    // (one zeroed qword, no class-node rewrite; see sandbox_terminus_escape).
-    // Cached tokens for this boot cost no kernel work at all.
+    // iOS 27 (lara-f2): the supported path is the lara sbx_escape port in
+    // kutils.m (class-node rewrite to read-write on "/"). Once escaped, the
+    // in-process latch makes repeat calls a syscall-only check.
     if (terminus_is_supported_ios27()) {
         if (sandbox_terminus_consume_cached()) return 0;
         if (sandbox_terminus_escape() == 0) return 0;

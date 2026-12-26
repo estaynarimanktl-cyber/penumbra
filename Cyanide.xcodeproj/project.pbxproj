@@ -53,6 +53,18 @@
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				"terminus/sources/kaslr/kaslr_slide.c",
+				"terminus/sources/kaslr/leak.c",
+				"terminus/sources/krw/hwx_layout.m",
+				"terminus/sources/krw/krw_api.m",
+				"terminus/sources/krw/libkrw_conformance.m",
+				"terminus/sources/krw/target_profile.m",
+				"terminus/sources/krw/terminus_krw.m",
+				"terminus/sources/krw/transport.m",
+				"terminus/third_party/libgrabkernel2/src/appledb.m",
+				"terminus/third_party/libgrabkernel2/src/grabkernel.m",
+				"terminus/third_party/libgrabkernel2/src/utils.m",
+				"terminus/third_party/partial/src/partial.m",
 			);
 			target = AAA297762F72D439000B5902 /* Cyanide */;
 		};

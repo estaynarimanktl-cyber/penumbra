@@ -3964,6 +3964,22 @@ BOOL settings_krw_reattach_suppressed(void)
 void settings_detach_krw_for_background(void)
 {
     if (!g_kexploit_done) return;
+    if (terminus_is_supported_ios27()) {
+        // iOS 27 (lara-f2): the F2 libkrw primitive carries its own socket
+        // state in-process and has no DarkSword PCBs to park or hand to
+        // launchd. Keep the session alive across backgrounding (a fresh
+        // lara-f2 init costs ~100 s); terminus_bridge_deinit() runs at app
+        // termination. Stop live loops and any in-flight RemoteCall only.
+        printf("[SETTINGS] background: iOS27 F2 KRW session kept in-process\n");
+        excport_teardown_bypass_begin("background-detach");
+        if (kFastKillTeardownOnBackground)
+            pm_teardown_fastkill_session_for_terminate("backgrounding/screen-blank");
+        settings_request_all_live_loops_stop("background KRW detach");
+        settings_wait_live_loops_stopped_for_switch("background KRW detach");
+        remote_call_request_stop("background KRW detach");
+        excport_teardown_bypass_end("background-detach");
+        return;
+    }
     // Round 25 (A): hold the exception-port teardown bypass for the WHOLE
     // background-detach episode — the fastkill teardown below, the stop
     // request, the gate drain-wait, and the detach itself. The bypass is
@@ -7587,8 +7603,8 @@ void settings_unlock_filesystem_async(BOOL allowFullExploit,
         if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(ok, message); });
     };
     if (settings_filesystem_access_available()) { finish(YES, nil); return; }
-    // iOS 27: tokens issued earlier this boot reopen the sandbox with no
-    // kernel work (see sandbox_terminus_escape in kutils.m).
+    // iOS 27 (lara-f2): run the lara sbx_escape port (or confirm the cached
+    // in-process latch) before the generic unlock flow.
     if (terminus_is_supported_ios27() && sandbox_terminus_consume_cached()) {
         finish(YES, nil);
         return;
