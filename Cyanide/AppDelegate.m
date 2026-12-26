@@ -12,6 +12,7 @@
 #import "DSKeepAlive.h"
 #import "tweaks/darksword_layout.h"
 #import "LogTextView.h"
+#import "kexploit/terminus_bridge.h"
 #import <signal.h>
 #import <sys/stat.h>
 #import <sys/utsname.h>
@@ -52,6 +53,91 @@ void cyanide_launch_trace(const char *point)
     }
 }
 
+
+#pragma mark - Smoke test window (Terminus + RemoteCall)
+
+static UIWindow *gSmokeWindow;
+static UITextView *gSmokeLog;
+static BOOL gSmokeRunning;
+
+@interface CYSmokeActions : NSObject
+@end
+
+static void CYSmokeAppend(NSString *line) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!gSmokeLog) return;
+        gSmokeLog.text = [gSmokeLog.text stringByAppendingFormat:@"%@\n", line];
+        [gSmokeLog scrollRangeToVisible:NSMakeRange(gSmokeLog.text.length, 0)];
+    });
+}
+
+static void CYSmokeRun(void);
+
+@implementation CYSmokeActions
+- (void)testTapped { CYSmokeRun(); }
+- (void)copyTapped {
+    [UIPasteboard generalPasteboard].string = gSmokeLog.text ?: @"";
+}
+- (void)hideTapped { gSmokeWindow.hidden = YES; }
+@end
+
+static void CYSmokeRun(void) {
+    if (gSmokeRunning) return;
+    gSmokeRunning = YES;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        terminus_smoke_test(^(NSString *line) { CYSmokeAppend(line); });
+        dispatch_async(dispatch_get_main_queue(), ^{ gSmokeRunning = NO; });
+    });
+}
+
+static void CYSmokeInstall(void) {
+    if (gSmokeWindow) return;
+    UIWindowScene *scene = nil;
+    for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
+        if ([s isKindOfClass:UIWindowScene.class]) { scene = (UIWindowScene *)s; break; }
+    }
+    if (!scene) return;
+    CGFloat W = UIScreen.mainScreen.bounds.size.width;
+    CGFloat H = UIScreen.mainScreen.bounds.size.height;
+    CGFloat winH = H * 0.42;
+    UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
+    w.frame = CGRectMake(0, H - winH, W, winH);
+    w.windowLevel = UIWindowLevelAlert + 100;
+    UIViewController *vc = [UIViewController new];
+    vc.view.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    UITextView *tv = [[UITextView alloc] initWithFrame:CGRectMake(0, 0, W, winH - 52)];
+    tv.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightRegular];
+    tv.editable = NO;
+    tv.text = @"Penumbra smoke test\n";
+    [vc.view addSubview:tv];
+    CYSmokeActions *acts = [CYSmokeActions new];
+    NSArray<NSString *> *titles = @[@"Test Terminus + RemoteCall", @"Copy log", @"Hide"];
+    SEL sels[3] = {@selector(testTapped), @selector(copyTapped), @selector(hideTapped)};
+    CGFloat bw = W / 3.0;
+    for (NSUInteger i = 0; i < titles.count; ++i) {
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+        b.frame = CGRectMake(bw * (CGFloat)i, winH - 48, bw, 44);
+        b.autoresizingMask = UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
+        [b setTitle:titles[i] forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+        [b addTarget:acts action:sels[i] forControlEvents:UIControlEventTouchUpInside];
+        [vc.view addSubview:b];
+    }
+    tv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    w.rootViewController = vc;
+    w.hidden = NO;
+    gSmokeWindow = w;
+    gSmokeLog = tv;
+    (void)acts;
+    NSArray<NSString *> *args = NSProcessInfo.processInfo.arguments;
+    if ([args containsObject:@"-primtest"] || [args containsObject:@"-autorun"]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1 * NSEC_PER_SEC),
+                       dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            CYSmokeRun();
+        });
+    }
+}
+
 @interface AppDelegate ()
 
 @end
@@ -71,6 +157,7 @@ static dispatch_source_t g_sigterm_source;
     [self installTerminationHandlers];
     [self installBarAppearances];
     cyanide_launch_trace("didFinishLaunching: exit");
+    CYSmokeInstall();
     return YES;
 }
 
@@ -174,6 +261,7 @@ static dispatch_source_t g_sigterm_source;
 
 - (void)applicationWillTerminate:(UIApplication *)application {
     cyanide_launch_trace("applicationWillTerminate: entry");
+    terminus_bridge_deinit();
     // Called when the user swipes away a running Cyanide, or Cyanide removes
     // its own card -- the card is gone either way. First, so it lands even if
     // the cleanup below hangs.

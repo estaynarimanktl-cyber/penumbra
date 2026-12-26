@@ -1,0 +1,62 @@
+name: build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # macos-26-intel: the arm64 macos-latest pool repeatedly times out
+    # without acquiring a runner (15m); the Intel pool is acquired
+    # immediately and ships the same Xcode 26 toolchain.
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iPhoneOS SDK: $SDK_VER"
+          xcodebuild -version
+          xcodebuild -project Cyanide.xcodeproj -scheme Cyanide -configuration Release \
+            -sdk iphoneos -derivedDataPath build \
+            ARCHS=arm64e ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            IPHONEOS_DEPLOYMENT_TARGET="$SDK_VER" build
+
+      - name: Sign (ldid) and package IPA
+        run: |
+          set -euo pipefail
+          command -v ldid >/dev/null || brew install ldid
+          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -n1)
+          echo "APP=$APP"
+          EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
+          echo "EXEC=$EXEC"
+          test -f "$APP/$EXEC"
+          ldid -S entitlements.plist "$APP/$EXEC"
+          rm -rf Payload
+          mkdir -p Payload
+          cp -r "$APP" Payload/
+          rm -rf Payload/*.app/_CodeSignature Payload/*.app/embedded.mobileprovision
+          zip -qry Cyanide_iOS27.ipa Payload
+          sha256sum Cyanide_iOS27.ipa | tee Cyanide_iOS27.ipa.sha256
+          ls -lh Cyanide_iOS27.ipa
+          unzip -l Cyanide_iOS27.ipa | head -25
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cyanide_iOS27
+          path: |
+            Cyanide_iOS27.ipa
+            Cyanide_iOS27.ipa.sha256
+          if-no-files-found: error
