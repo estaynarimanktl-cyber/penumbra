@@ -13,6 +13,7 @@
 #import "tweaks/darksword_layout.h"
 #import "LogTextView.h"
 #import "kexploit/terminus_bridge.h"
+#import <ImageIO/ImageIO.h>
 #import <signal.h>
 #import <sys/stat.h>
 #import <sys/utsname.h>
@@ -138,6 +139,65 @@ static void CYSmokeInstall(void) {
     }
 }
 
+
+#pragma mark - Floating dancing GIF overlay (gravity physics)
+
+static UIWindow *gGifWindow;
+static UIDynamicAnimator *gGifAnimator;
+
+static void CYFloatingGifInstall(void) {
+    if (gGifWindow) return;
+    NSString *path = [[NSBundle mainBundle] pathForResource:@"dance" ofType:@"gif"];
+    if (!path.length) return;
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data.length) return;
+    CGImageSourceRef src = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+    if (!src) return;
+    size_t count = CGImageSourceGetCount(src);
+    NSMutableArray<UIImage *> *frames = [NSMutableArray array];
+    for (size_t i = 0; i < count; ++i) {
+        CGImageRef cg = CGImageSourceCreateImageAtIndex(src, i, NULL);
+        if (cg) { [frames addObject:[UIImage imageWithCGImage:cg]]; CGImageRelease(cg); }
+    }
+    CFRelease(src);
+    if (!frames.count) return;
+    UIWindowScene *scene = nil;
+    for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
+        if ([sc isKindOfClass:UIWindowScene.class]) { scene = (UIWindowScene *)sc; break; }
+    }
+    if (!scene) return;
+    UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
+    w.frame = UIScreen.mainScreen.bounds;
+    w.windowLevel = UIWindowLevelAlert + 90;
+    w.backgroundColor = UIColor.clearColor;
+    w.userInteractionEnabled = NO;
+    UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(30, 90, 150, 172)];
+    iv.contentMode = UIViewContentModeScaleAspectFit;
+    iv.animationImages = frames;
+    iv.animationDuration = (NSTimeInterval)frames.count * 0.07;
+    iv.animationRepeatCount = 0;
+    [iv startAnimating];
+    [w addSubview:iv];
+    w.hidden = NO;
+    UIDynamicAnimator *anim = [[UIDynamicAnimator alloc] initWithReferenceView:w];
+    UIGravityBehavior *gravity = [[UIGravityBehavior alloc] initWithItems:@[iv]];
+    UICollisionBehavior *collision = [[UICollisionBehavior alloc] initWithItems:@[iv]];
+    collision.translatesReferenceBoundsIntoBoundary = YES;
+    UIDynamicItemBehavior *physics = [[UIDynamicItemBehavior alloc] initWithItems:@[iv]];
+    physics.elasticity = 0.85;
+    physics.friction = 0.02;
+    physics.resistance = 0.02;
+    UIPushBehavior *push = [[UIPushBehavior alloc] initWithItems:@[iv]
+        mode:UIPushBehaviorModeInstantaneous];
+    push.pushDirection = CGVectorMake(1.6, -4.0);
+    [anim addBehavior:gravity];
+    [anim addBehavior:collision];
+    [anim addBehavior:physics];
+    [anim addBehavior:push];
+    gGifWindow = w;
+    gGifAnimator = anim;
+}
+
 @interface AppDelegate ()
 
 @end
@@ -158,6 +218,8 @@ static dispatch_source_t g_sigterm_source;
     [self installBarAppearances];
     cyanide_launch_trace("didFinishLaunching: exit");
     CYSmokeInstall();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1.5 * NSEC_PER_SEC),
+                   dispatch_get_main_queue(), ^{ CYFloatingGifInstall(); });
     return YES;
 }
 
