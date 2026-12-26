@@ -341,6 +341,7 @@
 					"$(inherited)",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "com.sociart.penumbra";
+				OTHER_LDFLAGS = "$(inherited) -framework IOKit";
 				SWIFT_OBJC_BRIDGING_HEADER = "Cyanide/Penumbra-Bridging-Header.h";
 				PRODUCT_NAME = Cyanide;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -407,6 +408,7 @@
 					"$(inherited)",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "com.sociart.penumbra";
+				OTHER_LDFLAGS = "$(inherited) -framework IOKit";
 				SWIFT_OBJC_BRIDGING_HEADER = "Cyanide/Penumbra-Bridging-Header.h";
 				PRODUCT_NAME = Cyanide;
 				PROVISIONING_PROFILE_SPECIFIER = "";
@@ -607,6 +609,7 @@
 					"$(inherited)",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = "com.sociart.penumbra";
+				OTHER_LDFLAGS = "$(inherited) -framework IOKit";
 				SWIFT_OBJC_BRIDGING_HEADER = "Cyanide/Penumbra-Bridging-Header.h";
 				PRODUCT_NAME = Cyanide;
 				PROVISIONING_PROFILE_SPECIFIER = "";
