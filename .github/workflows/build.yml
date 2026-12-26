@@ -44,7 +44,7 @@ jobs:
             chmod +x "$RUNNER_TEMP/bin/ldid"
             export PATH="$RUNNER_TEMP/bin:$PATH"
           fi
-          ldid -v | head -1
+          ldid -v 2>&1 | head -1 || true
           APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -n1)
           echo "APP=$APP"
           EXEC=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
