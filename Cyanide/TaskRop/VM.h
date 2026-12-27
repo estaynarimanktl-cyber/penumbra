@@ -86,6 +86,10 @@ struct vm_map_entry {
 };
 
 struct VMShmem vm_map_remote_page(uint64_t vmMap, uint64_t address);
+// True when `address` resolves to an iOS 27 layout vm_map_entry whose tagged
+// object word is 0 (VM_OBJECT_NULL): an anonymous mapping whose page has not
+// faulted yet.  `out_prot` receives the entry's VM_PROT_* bits.
+bool vmmapentryneedsfault(uint64_t vmMap, uint64_t address, uint32_t *out_prot);
 
 // Walking another task's map (vm_map_iterate_entries) once and mapping its
 // memory objects directly, instead of one map lookup per page.

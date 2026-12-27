@@ -4158,6 +4158,34 @@ static void release_unmapped_shmem(struct VMShmem *shmem)
     memset(shmem, 0, sizeof(*shmem));
 }
 
+// Force-fault a target page whose vm_map_entry has VM_OBJECT_NULL (an
+// anonymous mapping that has not been touched yet). On iOS 27 the tagged
+// object word is 0 until a fault installs the real vm_object, so mapping it
+// through the copy-entry primitive cannot work before the target executes.
+// The faulting call runs a normal read/write inside the target: writable
+// pages get a zeroing memset, read-only pages a one-byte memchr.
+// During init before the synthetic call thread exists, the original trojan
+// thread on the first port is the only usable dispatcher (do_remote_call_temp).
+static void rc_fault_remote_page(uint64_t pageAddr, uint32_t prot)
+{
+    bool useStable = g_RC_creatingExtraThread && g_RC_callThreadAddr != 0;
+    if (prot & 2) {
+        printf("[RemoteCall] page 0x%llx is VM_OBJECT_NULL (unfaulted anon) — faulting writable page\n",
+               (unsigned long long)pageAddr);
+        if (useStable)
+            do_remote_call_stable(100, "memset", pageAddr, 0, PAGE_SIZE, 0, 0, 0, 0, 0);
+        else
+            do_remote_call_temp(100, "memset", pageAddr, 0, PAGE_SIZE, 0, 0, 0, 0, 0);
+    } else if (prot & 1) {
+        printf("[RemoteCall] page 0x%llx is VM_OBJECT_NULL (unfaulted anon) — faulting readable page\n",
+               (unsigned long long)pageAddr);
+        if (useStable)
+            do_remote_call_stable(100, "memchr", pageAddr, 0xff, 1, 0, 0, 0, 0, 0);
+        else
+            do_remote_call_temp(100, "memchr", pageAddr, 0xff, 1, 0, 0, 0, 0, 0);
+    }
+}
+
 struct VMShmem *get_shmem_for_page(uint64_t pageAddr)
 {
     struct VMShmem *cached = get_shmem_from_cache(pageAddr);
@@ -4167,6 +4195,14 @@ struct VMShmem *get_shmem_for_page(uint64_t pageAddr)
     struct VMShmem newShmem = vm_map_remote_page(g_RC_vmMap, pageAddr);
     if (!newShmem.localAddress) {
         release_unmapped_shmem(&newShmem);
+        uint32_t prot = 0;
+        if (vmmapentryneedsfault(g_RC_vmMap, pageAddr, &prot)) {
+            rc_fault_remote_page(pageAddr, prot);
+            newShmem = vm_map_remote_page(g_RC_vmMap, pageAddr);
+            if (!newShmem.localAddress) release_unmapped_shmem(&newShmem);
+        }
+    }
+    if (!newShmem.localAddress) {
         static volatile uint64_t shmemRetryEvents = 0;
         uint64_t events = __sync_add_and_fetch(&shmemRetryEvents, 1);
         if (events == 1 || (events % 64) == 0) {
