@@ -4,13 +4,10 @@
 //
 
 #import "SettingsViewController.h"
-#import "MobileGestaltViewController.h"
-#import "TendiesViewController.h"
 #import "FileBrowserViewController.h"
 #import "DaemonsViewController.h"
 #import "SystemInfoViewController.h"
 #import "CleanerViewController.h"
-#import "LaraViewController.h"
 #import "tweaks/daemon_catalog.h"
 #import <dirent.h>
 #import <dlfcn.h>
@@ -55,7 +52,6 @@
 #import "tweaks/hide_home_bar.h"
 #import "tweaks/QuickLoader.h"
 #import "tweaks/RepoTweaks.h"
-#import "tweaks/sb_materials.h"
 #import <CoreMotion/CoreMotion.h>
 #import <os/lock.h>
 
@@ -264,7 +260,7 @@ static const NSInteger kDSRespringBadgeTag = 0x5245;   // the logo + label shown
 @implementation DSRespringOverlayView
 
 - (NSString *)respringHTML {
-    // Verbatim port of Lara's respring.swift payload (by rooootdev,
+    // In-app respring overlay (WebKit payload),
     // skidded from jailbreak.party; web approach by @neonmodder123).
     return @"<!DOCTYPE html>\n"
            @"<html>\n"
@@ -421,10 +417,10 @@ static const NSInteger kDSRespringBadgeTag = 0x5245;   // the logo + label shown
 - (void)loadWebKitFallback {
     if (self.didLoadWebKitFallback || self.webView) return;
     self.didLoadWebKitFallback = YES;
-    printf("[RESPRING] loading Lara-style in-app WebKit overlay\n");
+    printf("[RESPRING] loading in-app WebKit overlay\n");
 
-    // Mirrors Lara's respringview verbatim: default-init WKWebView, the
-    // throwaway WKWebpagePreferences assignment (a no-op in Lara's Swift
+    // WebKit overlay: default-init WKWebView, the
+    // throwaway WKWebpagePreferences assignment (a no-op in Swift
     // source — kept for fidelity), then loadHTMLString.
     WKWebView *webView = [[WKWebView alloc] initWithFrame:self.bounds];
     webView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -651,7 +647,6 @@ NSString * const kSettingsThemerCustomThemePath = @"ThemerCustomThemePath";
 NSString * const kSettingsThemerCustomThemeName = @"ThemerCustomThemeName";
 
 NSString * const kSettingsSnowBoardLiteEnabled = @"SnowBoardLiteEnabled";
-NSString * const kSettingsSBToolsWithTweaks = @"SBToolsApplyWithTweaks";
 NSString * const kSettingsSnowBoardLiteSelectedThemeID = @"SnowBoardLiteSelectedThemeID";
 
 NSString * const kSettingsLiveWPEnabled = @"LiveWPEnabled";
@@ -1448,7 +1443,6 @@ static NSSet<NSString *> *settings_springboard_oneshot_keys(void)
             kSettingsSBCEnabled,
             kSettingsSBCHideLabels,
             kSettingsLayoutExtrasEnabled,
-            kSettingsSBToolsWithTweaks,
             kSettingsFloatingDockEnabled,
             kSettingsLockedPreviewsEnabled,
             kSettingsSwitcherAutoCloseEnabled,
@@ -1645,23 +1639,6 @@ void settings_mark_tweak_needs_apply(NSString *key)
     settings_mark_tweak_applied(key, NO);
 }
 
-// SpringBoard Tools: anything set to something other than Apple's look.
-static BOOL settings_sbtools_has_changes(NSUserDefaults *d)
-{
-    NSDictionary *config = [d dictionaryForKey:kSBMatConfigKey];
-    for (id value in config.allValues) {
-        if ([value isKindOfClass:NSDictionary.class] && [((NSDictionary *)value)[@"mode"] integerValue] != SBMatModeVisible) return YES;
-    }
-    return NO;
-}
-
-void settings_sbtools_note(BOOL applied)
-{
-    if (![NSUserDefaults.standardUserDefaults boolForKey:kSettingsSBToolsWithTweaks]) return;
-    settings_mark_tweak_applied(kSettingsSBToolsWithTweaks, applied);
-    settings_notify_package_queue_changed_async();
-}
-
 // Every key that can be applied right now: this session's (in-memory) set
 // plus the ones whose applied state was kept from an earlier launch (one-shot
 // SpringBoard patches, QuickLoader, repo tweaks), enabled ones only.
@@ -1745,7 +1722,6 @@ static NSArray<NSString *> *settings_rc_backed_tweak_keys(void)
             kSettingsDSDoubleTapToLock,
             kSettingsDSDragCoefficientEnabled,
             kSettingsLayoutExtrasEnabled,
-            kSettingsSBToolsWithTweaks,
         ]];
         settings_each_springboard_cleanup_entry(^(const SettingsSpringBoardTweakCleanupEntry *entry) {
             if (entry->key && ![allKeys containsObject:entry->key]) {
@@ -3965,10 +3941,10 @@ void settings_detach_krw_for_background(void)
 {
     if (!g_kexploit_done) return;
     if (terminus_is_supported_ios27()) {
-        // iOS 27 (lara-f2): the F2 libkrw primitive carries its own socket
+        // iOS 27: the F2 libkrw primitive carries its own socket
         // state in-process and has no DarkSword PCBs to park or hand to
         // launchd. Keep the session alive across backgrounding (a fresh
-        // lara-f2 init costs ~100 s); terminus_bridge_deinit() runs at app
+        // F2 init costs ~100 s); terminus_bridge_deinit() runs at app
         // termination. Stop live loops and any in-flight RemoteCall only.
         printf("[SETTINGS] background: iOS27 F2 KRW session kept in-process\n");
         excport_teardown_bypass_begin("background-detach");
@@ -7603,7 +7579,7 @@ void settings_unlock_filesystem_async(BOOL allowFullExploit,
         if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(ok, message); });
     };
     if (settings_filesystem_access_available()) { finish(YES, nil); return; }
-    // iOS 27 (lara-f2): run the lara sbx_escape port (or confirm the cached
+    // iOS 27: run the F2 sbx_escape port (or confirm the cached
     // in-process latch) before the generic unlock flow.
     if (terminus_is_supported_ios27() && sandbox_terminus_consume_cached()) {
         finish(YES, nil);
@@ -7844,7 +7820,7 @@ void settings_tool_needs_exploit(UIViewController *tool, UITableView *tableView,
     settings_offer_exploit_popup(tool, reason, done, 10);
 }
 
-// Runs `work` inside SpringBoard for a tool screen (lara tools): live or saved
+// Runs `work` inside SpringBoard for a tool screen: live or saved
 // kernel access, a fresh exploit run only where it can't reboot the device
 // (else kSettingsFullExploitRequiredMessage, for settings_tool_needs_exploit),
 // then the SpringBoard channel, closed again afterwards unless a live tweak
@@ -7858,7 +7834,7 @@ void settings_springboard_tool_async(const char *tag, BOOL (^work)(void),
     if (!settings_device_supported()) { finish(NO, settings_unsupported_message()); return; }
     NSString *owner = [NSString stringWithUTF8String:tag ?: "Tool"];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        if (!settings_try_claim_actions_lock(owner.UTF8String, "[LARA] Another action is already running.")) {
+        if (!settings_try_claim_actions_lock(owner.UTF8String, "[SB] Another action is already running.")) {
             finish(NO, @"Another action is already running. Try again when it has finished.");
             return;
         }
@@ -9925,14 +9901,10 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (stagePausesThemerLive) {
                 settings_note_themer_stage_conflict(YES);
             }
-            // SpringBoard Tools' saved look, with the tweaks (when that's on and
-            // something isn't Apple's).
-            BOOL runSBTools = settings_enabled_tweak_should_run(d, kSettingsSBToolsWithTweaks, springBoardPendingOnly) &&
-                              settings_sbtools_has_changes(d);
             BOOL cleanupDisabledSpringBoardTweaks = settings_disabled_applied_springboard_cleanup_needed(d);
             NSSet<NSString *> *scopedKeys = pendingOnly ? settings_run_only_keys() : nil;
             BOOL undoDarkTweaks = settings_dark_tweaks_undo_needed(d, scopedKeys);
-            BOOL needsSpringBoardWork = runSBTools || runSBC || runDarkTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoDarkTweaks;
+            BOOL needsSpringBoardWork = runSBC || runDarkTweaks || runStatBar || runNSBar || runNiceBarLite || runAxonLite || runGravityLite || runLayoutExtras || restoreLayoutExtras || runAppSwitcherGrid || runFloatingDock || runLockedPreviews || relockPreviews || runAutoClose || runThemer || runSnowBoardLite || runLiveWP || runStageStrip || runFastLockXLite || runQuickLoader || runRepoTweaks || cleanupDisabledSpringBoardTweaks || undoDarkTweaks;
             BOOL needsSpringBoard = needsSpringBoardWork || forceSpringBoardRefresh;
 
             BOOL hasRunWork = patchSandboxExt || runPowercuff || resetPowercuff || runCarPlaySiri || needsSpringBoard;
@@ -9953,7 +9925,6 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (restoreLayoutExtras) total++;
             if (runThemer) total++;
             if (runSnowBoardLite) total++;
-            if (runSBTools) total++;
             if (runLiveWP) total++;
             if (runStatBar) total++;
             if (runNSBar) total++;
@@ -9992,7 +9963,6 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
             if (runDarkTweaks) [enabledTweaks addObject:@"dark"];
             if (runThemer) [enabledTweaks addObject:@"themer"];
             if (runSnowBoardLite) [enabledTweaks addObject:@"snowboardlite"];
-            if (runSBTools) [enabledTweaks addObject:@"springboard-tools"];
             if (runLiveWP) [enabledTweaks addObject:@"livewp"];
             if (runFastLockXLite) [enabledTweaks addObject:@"fastlockx"];
             if (runStageStrip) [enabledTweaks addObject:@"stagestrip"];
@@ -10175,16 +10145,6 @@ static void settings_run_actions_internal(BOOL pendingOnly, NSSet<NSString *> *r
                             log_user("[SBL] Live repair is enabled; Penumbra will keep the SpringBoard channel open so repair ticks reuse it.\n");
                             settings_start_themer_live_loop();
                         }
-                    }
-
-                    if (runSBTools) {
-                        settings_progress(&step, total, "Applying SpringBoard Tools");
-                        NSString *why = nil;
-                        bool ok = sbmat_apply_in_session([d dictionaryForKey:kSBMatConfigKey], &why);
-                        settings_mark_tweak_applied(kSettingsSBToolsWithTweaks, ok);
-                        log_user("%s SpringBoard Tools %s.\n", ok ? "[OK]" : "[WARN]",
-                                 ok ? "applied" : (why ?: @"did not apply cleanly").UTF8String);
-                        if (!ok) [runWarnings addObject:@"SpringBoard Tools"];
                     }
 
                     if (runGravityLite) {
@@ -10738,7 +10698,6 @@ typedef NS_ENUM(NSInteger, RootSection) {
     RootSectionTweakBundles,
     RootSectionInDev,
     RootSectionSystemBundles,
-    RootSectionLara,              // tools ported from lara by rooootdev
     RootSectionWarning,
     RootSectionCount,
 };
@@ -15578,25 +15537,6 @@ UIViewController *settings_make_daemons_viewer(void)
     ];
 }
 
-// Settings → Lara: tools ported from lara by rooootdev (with his permission).
-- (NSArray<NSDictionary *> *)laraRows
-{
-    return @[
-        @{ @"title": @"Performance HUD",  @"icon": @"gauge.with.dots.needle.67percent", @"color": [UIColor systemPinkColor],   @"section": @(-1), @"custom": @"lara", @"lara": @(LaraToolPerformanceHUD) },
-        @{ @"title": @"Debug Overlay",    @"icon": @"ladybug.fill",          @"color": [UIColor systemOrangeColor], @"section": @(-1), @"custom": @"lara", @"lara": @(LaraToolDebugOverlay) },
-        @{ @"title": @"Upside Down",      @"icon": @"arrow.up.and.down.circle.fill", @"color": [UIColor systemIndigoColor], @"section": @(-1), @"custom": @"lara", @"lara": @(LaraToolUpsideDown) },
-        @{ @"title": @"Hidden Settings",  @"icon": @"eye.slash.fill",        @"color": [UIColor systemGrayColor],   @"section": @(-1), @"custom": @"lara", @"lara": @(LaraToolHiddenSettings) },
-        @{ @"title": @"JIT Enabler",      @"icon": @"bolt.horizontal.fill",  @"color": [UIColor systemYellowColor], @"section": @(-1), @"custom": @"lara", @"lara": @(LaraToolJIT) },
-        @{ @"title": @"3-App Limit",      @"icon": @"square.stack.3d.up.fill", @"color": [UIColor systemTealColor], @"section": @(-1), @"custom": @"lara", @"lara": @(LaraToolAppLimit) },
-        @{ @"title": @"Wallet Card Art",  @"icon": @"creditcard.fill",       @"color": [UIColor systemGreenColor],  @"section": @(-1), @"custom": @"lara", @"lara": @(LaraToolCards) },
-        @{ @"title": @"App Decrypt",      @"icon": @"lock.open.display",     @"color": [UIColor systemBlueColor],   @"section": @(-1), @"custom": @"lara", @"lara": @(LaraToolDecrypt) },
-        @{ @"title": @"SpringBoard Tools", @"icon": @"dock.rectangle",       @"color": [UIColor systemTealColor],   @"section": @(-1), @"custom": @"lara", @"lara": @(LaraToolSpringBoard) },
-        @{ @"title": @"Font Overwrite",   @"icon": @"textformat",            @"color": [UIColor systemPurpleColor], @"section": @(-1), @"custom": @"lara", @"lara": @(LaraToolFonts) },
-        @{ @"title": @"MobileGestalt",    @"icon": @"cpu.fill",              @"color": [UIColor systemRedColor],    @"section": @(-1), @"custom": @"lara", @"lara": @(-1), @"mg": @YES },
-        @{ @"title": @"Tendies Wallpapers", @"icon": @"photo.on.rectangle.angled", @"color": [UIColor systemCyanColor], @"section": @(-1), @"custom": @"lara", @"lara": @(-1), @"tendies": @YES },
-    ];
-}
-
 - (NSArray<NSDictionary *> *)filterBundles:(NSArray<NSDictionary *> *)bundles
 {
     BOOL experimentalOn = settings_experimental_tweaks_enabled();
@@ -15703,7 +15643,6 @@ UIViewController *settings_make_daemons_viewer(void)
         case RootSectionTweakBundles:   return (NSInteger)self.tweakBundleRows.count;
         case RootSectionInDev:         return (NSInteger)self.inDevBundleRows.count;
         case RootSectionSystemBundles:  return (NSInteger)self.systemBundleRows.count;
-        case RootSectionLara:           return settings_device_supported() ? (NSInteger)self.laraRows.count : 0;
         case RootSectionAbout:          return 6;
         case RootSectionWarning:        return 0;
         case RootSectionCount:          return 0;
@@ -15720,7 +15659,6 @@ UIViewController *settings_make_daemons_viewer(void)
         case RootSectionTweakBundles:   return self.tweakBundleRows.count   > 0 ? @"Tweaks" : nil;
         case RootSectionInDev:         return self.inDevBundleRows.count   > 0 ? @"In Development" : nil;
         case RootSectionSystemBundles:  return self.systemBundleRows.count  > 0 ? @"System" : nil;
-        case RootSectionLara:           return settings_device_supported() ? @"Lara" : nil;
         case RootSectionAbout:          return @"About";
         default:                        return nil;
     }
@@ -15874,7 +15812,6 @@ UIViewController *settings_make_daemons_viewer(void)
         if ((RootSection)section == RootSectionTweakBundles  && self.tweakBundleRows.count  == 0) return CGFLOAT_MIN;
         if ((RootSection)section == RootSectionInDev        && self.inDevBundleRows.count  == 0) return CGFLOAT_MIN;
         if ((RootSection)section == RootSectionSystemBundles && self.systemBundleRows.count == 0) return CGFLOAT_MIN;
-        if ((RootSection)section == RootSectionLara && !settings_device_supported()) return CGFLOAT_MIN;
     }
     return 46.0;
 }
@@ -18119,8 +18056,6 @@ void cyanide_present_contact(UIViewController *host)
                 return [self buildInDevCellWithRow:self.inDevBundleRows[indexPath.row] tableView:tableView];
             case RootSectionSystemBundles:
                 return [self buildBundleCellWithRow:self.systemBundleRows[indexPath.row] tableView:tableView];
-            case RootSectionLara:
-                return [self buildBundleCellWithRow:self.laraRows[indexPath.row] tableView:tableView];
             case RootSectionAbout:
                 return [self buildAboutCellAtRow:indexPath.row tableView:tableView];
             case RootSectionCount:
@@ -19802,20 +19737,6 @@ void cyanide_present_contact(UIViewController *host)
         switch ((RootSection)indexPath.section) {
             case RootSectionWarning:
                 return;
-            case RootSectionLara: {
-                if ([self.laraRows[indexPath.row][@"mg"] boolValue]) {
-                    [self.navigationController pushViewController:[MobileGestaltViewController new] animated:YES];
-                    return;
-                }
-                if ([self.laraRows[indexPath.row][@"tendies"] boolValue]) {
-                    [self.navigationController pushViewController:[TendiesViewController new] animated:YES];
-                    return;
-                }
-                LaraTool tool = (LaraTool)[self.laraRows[indexPath.row][@"lara"] integerValue];
-                [self.navigationController pushViewController:[[LaraViewController alloc] initWithTool:tool]
-                                                     animated:YES];
-                return;
-            }
             case RootSectionChangelog: {
                 if (!self.changelogExpanded) {
                     self.changelogExpanded = YES;
