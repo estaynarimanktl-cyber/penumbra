@@ -21,3 +21,8 @@ bool thread_resume_wrapper(mach_port_t machThread);
 // Installs the signing keys and reads both back (F-10). false = a write did
 // not land (or could not be verified): do not resume the thread to sign.
 bool thread_set_pac_keys(uint64_t threadAddr, uint64_t keyA, uint64_t keyB);
+
+// iOS 27 only. Sets ARM_MACHINE_THREAD_DISABLE_USER_JOP on the target thread
+// so exception-reply/thread_set_state conversion applies raw pc/lr without a
+// per-task JOP signature. No-op (true) on older builds.
+bool thread_disable_user_jop(uint64_t threadAddr);
